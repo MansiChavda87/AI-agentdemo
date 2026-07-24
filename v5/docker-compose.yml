@@ -5,33 +5,34 @@ services:
     build: ./backend
     ports:
       - "8000:8000"
-    env_file:
-      - ../.env
     environment:
-      APP_NAME: NightMule Agent Board v5
+      APP_NAME: "NightMule Agent Board v5"
       DEBUG: "false"
-      DATABASE_URL: sqlite:////data/nightmule.db
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      OLLAMA_MODEL: qwen3:8b
-      OLLAMA_TIMEOUT_SECONDS: 60
-      FRONTEND_URL: http://localhost:5173
-      WORKSPACE_ROOT: /data/workspaces
-      MAX_AGENT_ATTEMPTS: 4
+      DATABASE_URL: "sqlite:////data/nightmule.db"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}"
+      AGENT_MODEL: "${AGENT_MODEL:-openai/gpt-4o-mini}"
+      OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen3:8b}"
+      OLLAMA_TIMEOUT_SECONDS: "60"
+      FRONTEND_URL: "http://localhost:5173"
+      WORKSPACE_ROOT: "/data/workspaces"
     volumes:
       - ./backend:/app
       - backend_data:/data
+    restart: unless-stopped
 
   frontend:
     build: ./frontend
     ports:
       - "5173:5173"
     environment:
-      VITE_API_BASE_URL: http://localhost:8000/api
+      VITE_API_BASE_URL: "http://localhost:8000/api"
     volumes:
       - ./frontend:/app
       - /app/node_modules
     depends_on:
       - backend
+    restart: unless-stopped
 
 volumes:
   backend_data:

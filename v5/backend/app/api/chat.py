@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, UploadFile
 from pydantic import BaseModel
 
 from app.services.chat_service import (
@@ -8,6 +8,7 @@ from app.services.chat_service import (
     get_knowledge,
     list_conversations,
     run_task,
+    send_file_message,
     send_message,
     set_mode,
 )
@@ -57,6 +58,12 @@ def conversation_detail(conv_id: str):
 @router.post("/conversations/{conv_id}/messages")
 def post_message(conv_id: str, payload: ChatRequest):
     return send_message(conv_id, payload.message)
+
+
+@router.post("/conversations/{conv_id}/messages/with-file")
+async def post_message_with_file(conv_id: str, message: str = Form(default=""), file: UploadFile = File(...)):
+    data = await file.read()
+    return send_file_message(conv_id, message, data, file.filename or "upload")
 
 
 @router.post("/conversations/{conv_id}/mode")

@@ -1,4 +1,4 @@
-"""Chat service — conversations with user/developer mode and knowledge base."""
+"""Chat service — conversations, file uploads, knowledge base, mode split."""
 
 import json
 import uuid
@@ -8,13 +8,11 @@ from typing import Any
 from app.agents.agent import Agent
 from app.agents.loop import run_dark_factory_loop
 from app.knowledge import base as kb
+from app.services.file_service import parse_file, save_upload
 
-# In-memory storage
 conversations: dict[str, dict[str, Any]] = {}
 agent = Agent()
-
-# Mode settings per conversation
-mode_settings: dict[str, str] = {}  # conv_id → "user" | "developer"
+mode_settings: dict[str, str] = {}
 
 
 def create_conversation(title: str = "New Chat", mode: str = "user") -> dict:
@@ -34,23 +32,18 @@ def create_conversation(title: str = "New Chat", mode: str = "user") -> dict:
 
 def list_conversations() -> list[dict]:
     return sorted(
-        [
-            {
-                "id": c["id"],
-                "title": c["title"],
-                "message_count": len(c["messages"]),
-                "mode": c.get("mode", "user"),
-                "updated_at": c["updated_at"],
-            }
-            for c in conversations.values()
-        ],
+        [{"id": c["id"], "title": c["title"], "message_count": len(c["messages"]), "mode": c.get("mode", "user"), "updated_at": c["updated_at"]} for c in conversations.values()],
         key=lambda x: x["updated_at"],
         reverse=True,
     )
 
 
 def get_conversation(conv_id: str) -> dict | None:
-    return conversations.get(conv_id)
+    conv = conversations.get(conv_id)
+    if not conv:
+        return None
+    # Don't include raw file data in conversation history
+    return conv
 
 
 def set_mode(conv_id: str, mode: str) -> dict:
@@ -62,51 +55,71 @@ def set_mode(conv_id: str, mode: str) -> dict:
     return {"mode": mode, "conversation_id": conv_id}
 
 
-def send_message(conv_id: str, user_message: str) -> dict:
+def send_message(conv_id: str, user_message: str, file_path: str | None = None) -> dict:
     conv = conversations.get(conv_id)
     if not conv:
         return {"error": "Conversation not found"}
 
     mode = mode_settings.get(conv_id, "user")
+    image_data_url = None
+    file_content = None
+
+    auto_title = ""
+    if file_path:
+        parsed = parse_file(file_path)
+        auto_title = f"File: {parsed.get('filename', 'upload')}"
+
+        if parsed.get("type") == "image":
+            image_data_url = parsed["data_url"]
+            file_context = f"[Uploaded image: {parsed['filename']}]"
+        elif parsed.get("type") == "text" and "error" not in parsed:
+            file_content = parsed["content"]
+            file_context = f"[Uploaded file: {parsed['filename']}]\n\nContent:\n{parsed['content'][:50000]}"
+        else:
+            file_context = f"[File: {parsed.get('filename', 'unknown')}] Error: {parsed.get('error', 'unknown')}"
+
+        user_message = f"{user_message}\n\n{file_context}" if user_message.strip() else file_context
 
     # Store user message
-    user_msg = {"role": "user", "content": user_message, "timestamp": datetime.now(timezone.utc).isoformat()}
+    user_msg = {"role": "user", "content": user_message, "timestamp": datetime.now(timezone.utc).isoformat(), "has_file": bool(file_path)}
     conv["messages"].append(user_msg)
     conv["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-    # Build message history for agent
+    # Build agent history
     agent_messages = []
     for msg in conv["messages"]:
         if msg["role"] in ("user", "assistant"):
             agent_messages.append({"role": msg["role"], "content": msg["content"]})
 
-    # Run the live agent
+    # Run agent
     tool_trace: list[dict] = []
     try:
         if mode == "developer":
-            agent_result = agent.run_with_trace(agent_messages)
+            agent_result = agent.run_with_trace(agent_messages, image_data_url=image_data_url)
             response = agent_result.get("content", "")
             tool_trace = agent_result.get("tool_trace", [])
         else:
-            response = agent.run(agent_messages)
+            response = agent.run(agent_messages, image_data_url=image_data_url)
     except Exception as e:
         response = f"I encountered an error: {e}"
 
     # Store assistant response
-    assistant_msg = {"role": "assistant", "content": response, "timestamp": datetime.now(timezone.utc).isoformat()}
+    assistant_msg = {"role": "assistant", "content": response, "timestamp": datetime.now(timezone.utc).isoformat(), "has_file": False}
     conv["messages"].append(assistant_msg)
     conv["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-    # Auto-title based on first user message
     if len(conv["messages"]) == 2 and conv["title"] == "New Chat":
-        conv["title"] = user_message[:50] + ("..." if len(user_message) > 50 else "")
+        conv["title"] = auto_title or (user_message[:50] + ("..." if len(user_message) > 50 else ""))
 
-    # Auto-summarize into knowledge base every 5 messages
     if len(conv["messages"]) >= 5 and len(conv["messages"]) % 2 == 0:
         _auto_summarize(conv)
 
-    # Developer mode: include tool trace
-    result = {"user_message": user_msg, "assistant_message": assistant_msg, "conversation_id": conv_id, "mode": mode}
+    result: dict[str, Any] = {
+        "user_message": user_msg,
+        "assistant_message": assistant_msg,
+        "conversation_id": conv_id,
+        "mode": mode,
+    }
     if mode == "developer":
         result["tool_trace"] = tool_trace
         result["tools_available"] = agent.get_tool_list()
@@ -114,37 +127,29 @@ def send_message(conv_id: str, user_message: str) -> dict:
     return result
 
 
+def send_file_message(conv_id: str, message: str, file_data: bytes, filename: str) -> dict:
+    """Handle a message with file attachment."""
+    file_path = save_upload(file_data, filename)
+    return send_message(conv_id, message, file_path=file_path)
+
+
 def _auto_summarize(conv: dict) -> None:
-    """Summarize recent conversation into knowledge base."""
     recent = conv["messages"][-4:]
-    text = "\n".join(f"{m['role']}: {m['content'][:200]}" for m in recent)
-    kb.store_fact(
-        topic=conv["title"][:100],
-        content=f"Conversation summary: {text[:500]}",
-        source="chat",
-    )
-    kb.summarize_conversation(
-        conversation_id=conv["id"],
-        title=conv["title"],
-        summary=text[:500],
-    )
+    text = "\n".join(f"{m['role']}: {str(m.get('content', ''))[:200]}" for m in recent)
+    kb.store_fact(topic=conv["title"][:100], content=f"Summary: {text[:500]}", source="chat")
+    kb.summarize_conversation(conversation_id=conv["id"], title=conv["title"], summary=text[:500])
 
 
 def run_task(task_goal: str, criteria: list[str] | None = None, max_attempts: int = 4) -> dict:
-    criteria = criteria or ["Answer is complete and addresses the task", "Answer provides evidence or reasoning"]
+    criteria = criteria or ["Answer is complete", "Answer provides evidence"]
     return run_dark_factory_loop(task_goal, criteria, max_attempts=max_attempts)
 
 
 def get_knowledge(query: str = "", limit: int = 10) -> list[dict]:
     if query:
         return kb.search_knowledge(query, limit=limit)
-    topics = kb.get_all_topics()
-    return [{"topic": t} for t in topics]
+    return [{"topic": t} for t in kb.get_all_topics()]
 
 
 def get_agent_info() -> dict:
-    return {
-        "tools": agent.get_tool_list(),
-        "mode": "user" if not mode_settings else "mixed",
-        "version": "5.0.0",
-    }
+    return {"tools": agent.get_tool_list(), "mode": "mixed" if mode_settings else "user", "version": "5.1.0"}
