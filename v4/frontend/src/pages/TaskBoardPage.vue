@@ -4,67 +4,81 @@
     <LoadingState v-else-if="store.loading" message="Loading task board..." />
 
     <div v-else-if="store.selectedTask" class="task-shell stack">
-      <section class="stack">
-        <div class="task-header panel-card stack">
-          <div class="meta-row">
-            <span>Stage: {{ store.selectedTask.current_stage }}</span>
-            <span>Attempt {{ store.selectedTask.current_attempt }} of {{ store.selectedTask.max_attempts }}</span>
-            <span>Stream: {{ store.streamStatus }}</span>
-          </div>
-          <div class="button-row">
-            <button v-if="store.selectedTask.status === 'draft'" class="btn btn-primary" @click="startCurrentTask">Start</button>
-            <button
-              v-if="['blocked', 'failed', 'waiting_for_human'].includes(store.selectedTask.status)"
-              class="btn btn-secondary"
-              @click="retryCurrentTask"
-            >
-              Retry
-            </button>
-            <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-primary" @click="approveCurrentTask">Approve</button>
-            <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-secondary" @click="rejectCurrentTask">Reject</button>
-            <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-secondary" @click="requestChanges">Request Changes</button>
-            <button class="btn btn-secondary" @click="developerOpen = !developerOpen">
-              {{ developerOpen ? 'Hide Developer' : 'Developer' }}
-            </button>
-          </div>
+      <!-- Task header -->
+      <div class="task-header panel-card stack">
+        <div class="meta-row">
+          <span>Stage: {{ store.selectedTask.current_stage }}</span>
+          <span>Attempt {{ store.selectedTask.current_attempt }} of {{ store.selectedTask.max_attempts }}</span>
+          <span v-if="store.selectedTask.task_type === 'support_agent'">Support Agent</span>
+          <span v-else-if="store.selectedTask.task_type === 'web_research'">Web Research</span>
+          <span v-else>Demo</span>
+          <span>Stream: {{ store.streamStatus }}</span>
+        </div>
+        <div class="button-row">
+          <button v-if="store.selectedTask.status === 'draft'" class="btn btn-primary" @click="startCurrentTask">Start</button>
+          <button
+            v-if="['blocked', 'failed', 'waiting_for_human'].includes(store.selectedTask.status)"
+            class="btn btn-secondary"
+            @click="retryCurrentTask"
+          >Retry</button>
+          <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-primary" @click="approveCurrentTask">Approve</button>
+          <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-secondary" @click="rejectCurrentTask">Reject</button>
+          <button v-if="store.selectedTask.status === 'waiting_for_human'" class="btn btn-secondary" @click="requestChanges">Request Changes</button>
+          <button class="btn btn-secondary" @click="developerOpen = !developerOpen">
+            {{ developerOpen ? 'Hide Developer' : 'Developer' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Main chat area -->
+      <div class="chat-layout">
+        <div class="chat-main">
+          <AgentAnswerView
+            :task="store.selectedTask"
+            :events="store.events"
+            :final-output="store.selectedTask.final_output || store.selectedTask.blocker_report"
+            :current-action="latestEventMessage"
+          />
         </div>
 
-        <AgentAnswerView
-          :task="store.selectedTask"
-          :events="store.events"
-          :final-output="store.selectedTask.final_output || store.selectedTask.blocker_report"
-          :current-action="latestEventMessage"
-        />
+        <!-- Conversation sidebar -->
+        <div v-if="canContinueTask" class="chat-sidebar">
+          <TaskConversationPanel
+            :messages="store.conversationMessages"
+            :loading="store.actionLoading"
+            @send="sendFollowUp"
+          />
+        </div>
+      </div>
 
-        <TaskConversationPanel
-          v-if="canContinueTask"
-          :messages="store.conversationMessages"
-          :loading="store.actionLoading"
-          @send="sendFollowUp"
-        />
-
-        <section v-if="developerOpen" class="developer-stack">
-          <div class="panel-card developer-header">
-            <div>
-              <h3>Developer</h3>
-              <p>Internal stages, traces, checks, files, and raw output are hidden until you open this section.</p>
-            </div>
+      <!-- Developer section -->
+      <section v-if="developerOpen" class="developer-section">
+        <div class="developer-header panel-card">
+          <div>
+            <h3>Developer</h3>
+            <p>Internal stages, traces, checks, files, and raw data.</p>
           </div>
-          <StagePipeline :current-stage="store.selectedTask.current_stage" :task-status="store.selectedTask.status" />
-          <div class="developer-grid">
-            <PanelCard>
-              <ActivityTimeline :events="store.events" />
-            </PanelCard>
-            <DetailsPanel
-              :state-details="store.stateDetails"
-              :plan="store.plan"
-              :files="store.files"
-              :evidence="store.evidence"
-              :events="store.events"
-              :final-output="store.selectedTask.final_output || store.selectedTask.blocker_report"
-            />
-          </div>
-        </section>
+        </div>
+        <StagePipeline :current-stage="store.selectedTask.current_stage" :task-status="store.selectedTask.status" />
+        <div class="developer-grid">
+          <PanelCard>
+            <ActivityTimeline :events="store.events" />
+          </PanelCard>
+          <DetailsPanel
+            :state-details="store.stateDetails"
+            :plan="store.plan"
+            :files="store.files"
+            :evidence="store.evidence"
+            :events="store.events"
+            :final-output="store.selectedTask.final_output || store.selectedTask.blocker_report"
+          />
+        </div>
+        <div class="developer-raw">
+          <details>
+            <summary>Raw Task Data</summary>
+            <pre class="code-block">{{ JSON.stringify(store.selectedTask, null, 2) }}</pre>
+          </details>
+        </div>
       </section>
     </div>
   </section>
@@ -145,7 +159,7 @@ async function sendFollowUp(message: string) {
 
 <style scoped>
 .task-shell {
-  max-width: 1120px;
+  max-width: 1200px;
   margin: 0 auto;
 }
 
@@ -155,7 +169,23 @@ async function sendFollowUp(message: string) {
   z-index: 2;
 }
 
-.developer-stack {
+.chat-layout {
+  display: grid;
+  grid-template-columns: 1fr 420px;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.chat-main {
+  min-width: 0;
+}
+
+.chat-sidebar {
+  position: sticky;
+  top: 180px;
+}
+
+.developer-section {
   display: grid;
   gap: 1rem;
 }
@@ -176,7 +206,22 @@ async function sendFollowUp(message: string) {
   gap: 1rem;
 }
 
+.developer-raw details {
+  cursor: pointer;
+  color: #8ba5c2;
+}
+
+.developer-raw summary {
+  padding: 0.5rem 0;
+}
+
 @media (max-width: 1100px) {
+  .chat-layout {
+    grid-template-columns: 1fr;
+  }
+  .chat-sidebar {
+    position: static;
+  }
   .developer-grid {
     grid-template-columns: 1fr;
   }
