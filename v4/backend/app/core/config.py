@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3:8b"
     ollama_timeout_seconds: int = 60
-    openai_agent_model: str = "gpt-5-nano"
+    openai_agent_model: str = "openai/gpt-4o-mini"
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     openrouter_api_key: str | None = None

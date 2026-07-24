@@ -143,7 +143,7 @@ def seed_volume_two_demo(db: Session, workspace_root: Path) -> Task:
         current_stage="task",
         max_attempts=3,
         current_attempt=0,
-        model_name="gpt-5-nano",
+        model_name="openai/gpt-4o-mini",
         requires_human_approval=False,
         task_type="support_agent",
         browser_qa_required=False,

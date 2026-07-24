@@ -94,7 +94,7 @@ const form = reactive({
   workspace_id: props.workspaces[0]?.id ?? 1,
   request:
     'A customer asks: Where is ORD-1001 and does it qualify for a refund?',
-  model_name: 'gpt-5-nano',
+  model_name: 'openai/gpt-4o-mini',
   task_type: 'support_agent',
   max_attempts: 3,
   execution_mode: 'safe',
@@ -149,7 +149,7 @@ watch(
     if (taskType === 'support_agent') {
       form.title = 'Support decision for ORD-1001'
       form.request = 'A customer asks: Where is ORD-1001 and does it qualify for a refund?'
-      form.model_name = 'gpt-5-nano'
+      form.model_name = 'openai/gpt-4o-mini'
       form.max_attempts = 3
       form.notes = 'Use faq.md and orders.json only. Save the final structured decision to evidence.json.'
       form.requires_human_approval = false
