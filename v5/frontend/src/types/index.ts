@@ -16,6 +16,7 @@ export interface ConversationSummary {
   id: string
   title: string
   message_count: number
+  mode: string
   updated_at: string
 }
 

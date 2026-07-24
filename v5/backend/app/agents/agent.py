@@ -1,37 +1,55 @@
-"""Live AI Agent — no hardcoded stubs, uses real LLM with dynamic tools."""
+"""Live AI Agent — uses MCP tools + knowledge base. No hardcoded stubs."""
 
 import json
 import logging
+from datetime import datetime, timezone
 
-from app.agents.tools import TOOL_DEFS, execute_tool
+from app.agents.mcp_client import MCPClient
+from app.knowledge import base as kb
 from app.services.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are a capable AI agent. You have access to tools. Use them when needed.
+SYSTEM_PROMPT = """You are a capable AI agent with access to tools and a knowledge base.
 
-Rules:
-1. Think step by step. For multi-step tasks, use tools one at a time.
-2. When you have enough information, provide a clear, well-structured answer.
-3. If you use web search, cite your sources with URLs.
-4. Be concise but thorough.
-5. If a tool fails, try an alternative approach.
-6. Never make up facts — use tools to verify."""
+RULES:
+1. Use tools when you need current information — web search for news, arxiv for research.
+2. Before answering, check if the knowledge base has relevant information.
+3. For research questions, ALWAYS search ArXiv first — it has scientific papers.
+4. Cite your sources with URLs when possible.
+5. If a tool fails, try a different approach.
+6. Be thorough but clear. Use bullet points for lists.
+7. Store important facts in the knowledge base for future conversations.
+
+TOOLS AVAILABLE:
+- arxiv_search: Search scientific papers on ArXiv
+- list_papers: Recent papers by author or category
+- web_search: Search the web
+- web_fetch: Read a web page
+- knowledge_retrieve: Search past conversations and stored facts
+- knowledge_store: Save a fact for future reference"""
 
 
 class Agent:
-    """LLM-powered agent with dynamic tool calling."""
+    """LLM-powered agent with MCP tools and knowledge base."""
 
     def __init__(self) -> None:
         self.llm = LLMService()
+        self.mcp = MCPClient()
 
-    def run(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 6) -> str:
-        """Run agent with tools. Returns final text response."""
-        full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+    def run(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 8) -> str:
+        full_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        full_messages.extend(messages)
         tool_rounds = 0
 
+        # Inject knowledge context at the start
+        user_query = messages[-1]["content"] if messages else ""
+        knowledge_context = self._get_knowledge_context(user_query)
+        if knowledge_context:
+            full_messages.insert(1, {"role": "system", "content": f"Relevant knowledge from past conversations:\n{knowledge_context}"})
+
         while tool_rounds < max_tool_rounds:
-            result = self.llm.chat(full_messages, model=model, tools=TOOL_DEFS)
+            result = self.llm.chat(full_messages, model=model, tools=self.mcp.tool_definitions)
             content = result.get("content", "")
             tool_calls = result.get("tool_calls")
 
@@ -42,23 +60,48 @@ class Agent:
 
             for tc in tool_calls:
                 func_name = tc["function"]["name"]
-                try:
-                    func_args = json.loads(tc["function"]["arguments"])
-                except json.JSONDecodeError:
-                    func_args = {}
+                func_args_str = tc["function"]["arguments"]
 
-                logger.info("Tool call: %s(%s)", func_name, func_args)
-                tool_result = execute_tool(func_name, func_args)
+                # Handle knowledge tools directly
+                if func_name == "knowledge_store":
+                    try:
+                        args = json.loads(func_args_str)
+                        kb.store_fact(args.get("topic", ""), args.get("content", ""), source="agent", source_url=args.get("source_url"))
+                    except Exception as e:
+                        logger.warning("knowledge_store failed: %s", e)
 
-                full_messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": tool_result,
-                })
+                if func_name == "knowledge_retrieve":
+                    try:
+                        args = json.loads(func_args_str)
+                        results = kb.search_knowledge(args.get("query", ""), limit=args.get("limit", 5))
+                        conv_results = kb.search_conversations(args.get("query", ""), limit=3)
+                        combined = results + conv_results
+                        tool_result = json.dumps(combined, ensure_ascii=False)
+                    except Exception as e:
+                        tool_result = json.dumps({"error": str(e)})
+                else:
+                    tool_result = self.mcp.execute(func_name, func_args_str)
+
+                full_messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_result})
 
             tool_rounds += 1
 
-        # Max rounds reached — ask LLM to summarize
-        full_messages.append({"role": "user", "content": "You have used the maximum number of tool calls. Please provide your best answer based on the information you've gathered so far."})
+        full_messages.append({"role": "user", "content": "Maximum tool calls used. Provide your best answer now."})
         final = self.llm.chat(full_messages, model=model)
-        return final.get("content", "I reached the maximum number of tool calls. Please try a more specific question.")
+        return final.get("content", "Maximum tool calls reached. Please try a more specific question.")
+
+    def _get_knowledge_context(self, query: str) -> str:
+        """Search knowledge base for relevant context about the query."""
+        if not query or len(query) < 3:
+            return ""
+        facts = kb.search_knowledge(query, limit=3)
+        convs = kb.search_conversations(query, limit=2)
+        parts = []
+        for f in facts:
+            parts.append(f"[{f['source']}] {f['topic']}: {f['content'][:200]}")
+        for c in convs:
+            parts.append(f"[past chat] {c['title']}: {c['summary'][:200]}")
+        return "\n".join(parts) if parts else ""
+
+    def get_tool_list(self) -> list[dict]:
+        return [{"name": t.name, "description": t.description} for t in self.mcp._tools.values()]
