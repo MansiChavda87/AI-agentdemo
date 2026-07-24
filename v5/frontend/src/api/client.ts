@@ -10,14 +10,39 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  // Health
   health: () => request<{ status: string }>('/health'),
 
-  // Chat
+  // Conversations
   listConversations: () => request<any[]>('/chat/conversations'),
-  createConversation: (title?: string) => request<any>('/chat/conversations', { method: 'POST', body: JSON.stringify({ title: title || 'New Chat' }) }),
+  createConversation: (title?: string, mode?: string) =>
+    request<any>('/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title: title || 'New Chat', mode: mode || 'user' }),
+    }),
   getConversation: (id: string) => request<any>(`/chat/conversations/${id}`),
-  sendMessage: (convId: string, message: string) => request<any>(`/chat/conversations/${convId}/messages`, { method: 'POST', body: JSON.stringify({ message }) }),
+  sendMessage: (convId: string, message: string) =>
+    request<any>(`/chat/conversations/${convId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+  setMode: (convId: string, mode: string) =>
+    request<any>(`/chat/conversations/${convId}/mode`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
 
   // Tasks
-  runTask: (goal: string, criteria?: string[], maxAttempts?: number) => request<any>('/chat/tasks', { method: 'POST', body: JSON.stringify({ goal, criteria: criteria || [], max_attempts: maxAttempts || 4 }) }),
+  runTask: (goal: string, criteria?: string[], maxAttempts?: number) =>
+    request<any>('/chat/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ goal, criteria: criteria || [], max_attempts: maxAttempts || 4 }),
+    }),
+
+  // Knowledge
+  getKnowledge: (query?: string, limit?: number) =>
+    request<any[]>(`/chat/knowledge?query=${encodeURIComponent(query || '')}&limit=${limit || 10}`),
+
+  // Agent Info
+  getAgentInfo: () => request<any>('/chat/agent'),
 }
