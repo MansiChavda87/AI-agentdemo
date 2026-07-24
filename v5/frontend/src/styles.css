@@ -1,0 +1,51 @@
+:root {
+  color-scheme: dark;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-optical-sizing: auto;
+  background: #070d16;
+  color: #e8edf4;
+  -webkit-font-smoothing: antialiased;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: #070d16; min-height: 100vh; }
+#app { height: 100vh; }
+
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; font: inherit; }
+input, textarea, select {
+  font: inherit;
+  width: 100%;
+  border: 1px solid rgba(34, 52, 73, 0.4);
+  background: rgba(10, 18, 28, 0.6);
+  color: #e8edf4;
+  border-radius: 10px;
+  padding: 0.6rem 0.8rem;
+  transition: border-color 0.15s;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: rgba(255, 138, 76, 0.4);
+  box-shadow: 0 0 0 2px rgba(255, 138, 76, 0.06);
+}
+::placeholder { color: #6f8aa8; }
+
+.btn-primary {
+  padding: 0.55rem 1rem;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff8a4c, #ff6b4a);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+.btn-primary:hover { opacity: 0.88; }
+.btn-primary:disabled { opacity: 0.35; cursor: default; }
+
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(42, 65, 90, 0.25); border-radius: 999px; }
