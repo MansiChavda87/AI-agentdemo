@@ -67,7 +67,14 @@ class LLMService:
         result = {"role": "assistant", "content": message.content or "", "tool_calls": None}
         if message.tool_calls:
             result["tool_calls"] = [
-                {"id": tc.id, "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                {
+                    "id": tc.id,
+                    "type": getattr(tc, "type", "function") or "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
                 for tc in message.tool_calls
             ]
         return result

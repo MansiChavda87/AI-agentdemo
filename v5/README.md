@@ -95,6 +95,17 @@ npm install
 npm run dev
 ```
 
+## Docker
+
+```bash
+cd v5
+docker compose up --build
+```
+
+Backend: `http://localhost:8000/api/health`
+
+Frontend: `http://localhost:5173`
+
 ## API Endpoints
 
 | Method | Path | Description |

@@ -65,7 +65,13 @@ export const useChatStore = defineStore('chat', {
           this.currentConv.mode = result.mode
         }
         if (result.mode === 'developer') {
-          this.lastToolTrace = JSON.stringify(result.tools_available || [], null, 2)
+          this.lastToolTrace = JSON.stringify(
+            result.tool_trace?.length
+              ? result.tool_trace
+              : [{ info: 'No tools were used for this response.' }],
+            null,
+            2,
+          )
         }
         await this.loadConversations()
       } catch { this.error = 'Failed to send message' }

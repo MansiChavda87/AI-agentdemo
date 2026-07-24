@@ -38,9 +38,13 @@ class Agent:
         self.mcp = MCPClient()
 
     def run(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 8) -> str:
+        return self.run_with_trace(messages, model=model, max_tool_rounds=max_tool_rounds)["content"]
+
+    def run_with_trace(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 8) -> dict:
         full_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         full_messages.extend(messages)
         tool_rounds = 0
+        trace: list[dict] = []
 
         # Inject knowledge context at the start
         user_query = messages[-1]["content"] if messages else ""
@@ -54,7 +58,7 @@ class Agent:
             tool_calls = result.get("tool_calls")
 
             if not tool_calls:
-                return content
+                return {"content": content, "tool_trace": trace}
 
             full_messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
 
@@ -82,13 +86,24 @@ class Agent:
                 else:
                     tool_result = self.mcp.execute(func_name, func_args_str)
 
+                trace.append(
+                    {
+                        "round": tool_rounds + 1,
+                        "tool": func_name,
+                        "arguments": json.loads(func_args_str) if func_args_str else {},
+                        "result": tool_result,
+                    }
+                )
                 full_messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_result})
 
             tool_rounds += 1
 
         full_messages.append({"role": "user", "content": "Maximum tool calls used. Provide your best answer now."})
         final = self.llm.chat(full_messages, model=model)
-        return final.get("content", "Maximum tool calls reached. Please try a more specific question.")
+        return {
+            "content": final.get("content", "Maximum tool calls reached. Please try a more specific question."),
+            "tool_trace": trace,
+        }
 
     def _get_knowledge_context(self, query: str) -> str:
         """Search knowledge base for relevant context about the query."""

@@ -81,8 +81,14 @@ def send_message(conv_id: str, user_message: str) -> dict:
             agent_messages.append({"role": msg["role"], "content": msg["content"]})
 
     # Run the live agent
+    tool_trace: list[dict] = []
     try:
-        response = agent.run(agent_messages)
+        if mode == "developer":
+            agent_result = agent.run_with_trace(agent_messages)
+            response = agent_result.get("content", "")
+            tool_trace = agent_result.get("tool_trace", [])
+        else:
+            response = agent.run(agent_messages)
     except Exception as e:
         response = f"I encountered an error: {e}"
 
@@ -102,6 +108,7 @@ def send_message(conv_id: str, user_message: str) -> dict:
     # Developer mode: include tool trace
     result = {"user_message": user_msg, "assistant_message": assistant_msg, "conversation_id": conv_id, "mode": mode}
     if mode == "developer":
+        result["tool_trace"] = tool_trace
         result["tools_available"] = agent.get_tool_list()
 
     return result
