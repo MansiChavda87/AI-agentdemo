@@ -301,12 +301,11 @@ class FollowUpService:
         return build_research_output(query, results, page_summaries, desired_count, build_prompt="Include citations")
 
     def generate_follow_up(self, task: Task, workspace: Workspace, history: list[dict[str, str]], user_message: str) -> str:
-        if task.task_type == "support_agent" and self._is_support_domain_follow_up(task, user_message):
+        if task.task_type == "support_agent":
             try:
                 return self.support_agent_service.answer_follow_up(task, workspace, history, user_message)
             except Exception:
                 pass
-        if task.task_type == "support_agent" and not self._is_support_domain_follow_up(task, user_message):
             try:
                 return self._research_follow_up(task, user_message)
             except Exception:
