@@ -148,9 +148,31 @@ class SupportAgentService:
         match = self.ORDER_ID_PATTERN.search(request)
         return match.group(0).upper() if match else None
 
-    def _build_answer(self, request: str, faq: str, order_id: str | None, order: dict[str, object] | None) -> SupportDecision:
+    def _build_answer(self, request: str, faq: str, order_id: str | None, order: dict[str, object] | None, live_results: list[dict[str, str]] | None = None) -> SupportDecision:
         request_lower = request.lower()
         faq_lines = [line.strip("- ").strip() for line in faq.splitlines() if line.strip().startswith("-")]
+
+        sources: list[str] = []
+        if live_results:
+            for r in live_results:
+                url = r.get("url", "")
+                title = r.get("title", "")
+                if url:
+                    sources.append(f"{title} - {url}")
+
+        if live_results and not (order_id and order and order.get("error") != "not found"):
+            evidence_block = "\n".join(
+                f"- {r.get('title', 'Untitled')}: {r.get('evidence', r.get('snippet', ''))[:300]}"
+                for r in live_results[:3]
+            )
+            answer = f"Based on current web sources:\n\n{evidence_block}"
+            return SupportDecision(
+                answer=answer,
+                order_status=None,
+                needs_human=False,
+                reason="Answer grounded in live web search results.",
+                sources=sources,
+            )
 
         if order_id:
             if order and order.get("error") == "not found":
@@ -335,8 +357,8 @@ class SupportAgentService:
             instructions=(
                 "You are a support agent. Use tools for facts. "
                 "You must call read_faq before answering. "
+                "ALWAYS call live_support_search after read_faq to get current support context, policies, and web evidence. "
                 "If the user mentions an order ID, call get_order with that exact ID before answering. "
-                "For broader support questions, current policy questions, or source-based questions, call live_support_search. "
                 "Never invent order status. If the order is unknown, set order_status to null and needs_human to true. "
                 "Answer naturally and helpfully, not as raw stored data. "
                 "If the user asks where an order is, summarize the latest verified status, ETA, and any tracking details available. "
@@ -374,7 +396,7 @@ class SupportAgentService:
             instructions=(
                 "You are continuing the same support task like ChatGPT continuing a conversation. "
                 "Use tools for facts when the follow-up mentions an order or asks for policy details. "
-                "Use live_support_search for current or broader support questions, or when the user asks for sources. "
+                "ALWAYS use live_support_search first to get current information before answering. "
                 "If the user asks to rewrite, rewrite directly. "
                 "Answer like a live support assistant, not like a database dump. "
                 "Never invent order status."
