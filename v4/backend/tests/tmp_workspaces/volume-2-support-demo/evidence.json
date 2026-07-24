@@ -1,0 +1,30 @@
+{
+  "task_id": 3,
+  "task_title": "Support lookup for missing order",
+  "request": "Where is ORD-9999?",
+  "task_type": "support_agent",
+  "sdk": "openai-agents",
+  "model": "gpt-5-nano",
+  "used_tools": [
+    {
+      "name": "read_faq",
+      "input": "faq.md",
+      "output": "# Support FAQ\n\n- Refunds are allowed within 30 days when the order is still processing or shipped and no refund has already been issued.\n- Delivery updates should use the latest approved order status and ETA from the order system.\n- Unknown order IDs must be escalated to a human teammate instead of inventing a status.\n- High-value orders and already delivered orders require human review before a refund is approved.\n"
+    },
+    {
+      "name": "get_order",
+      "input": "ORD-9999",
+      "output": {
+        "error": "not found"
+      }
+    }
+  ],
+  "structured_output": {
+    "answer": "I could not find order ORD-9999. Please verify the order ID before we take further action.",
+    "order_status": null,
+    "needs_human": true,
+    "reason": "The requested order ID was not found in the approved order data."
+  },
+  "guardrails_passed": true,
+  "guardrail_failures": []
+}

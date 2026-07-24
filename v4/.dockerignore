@@ -1,0 +1,8 @@
+.git
+.agents
+backend/.venv
+backend/.pytest_cache
+backend/__pycache__
+backend/test_demo.db
+frontend/node_modules
+frontend/dist

@@ -1,0 +1,14 @@
+{
+  "ORD-1001": {
+    "customer_name": "Ava Patel",
+    "status": "shipped",
+    "eta": "2026-07-25",
+    "high_value": false
+  },
+  "ORD-1002": {
+    "customer_name": "Noah Kim",
+    "status": "delivered",
+    "eta": "2026-07-21",
+    "high_value": true
+  }
+}

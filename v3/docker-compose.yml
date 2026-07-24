@@ -1,0 +1,35 @@
+version: "3.9"
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      APP_NAME: NightMule Agent Board
+      DEBUG: "false"
+      DATABASE_URL: sqlite:////data/nightmule.db
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: qwen3:8b
+      OLLAMA_TIMEOUT_SECONDS: 60
+      FRONTEND_URL: http://localhost:5173
+      MAX_AGENT_ATTEMPTS: 4
+      WORKSPACE_ROOT: /data/workspaces
+    volumes:
+      - ./backend:/app
+      - backend_data:/data
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  backend_data:

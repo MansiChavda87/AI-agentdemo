@@ -1,0 +1,233 @@
+:root {
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  color: #17324d;
+  background:
+    radial-gradient(circle at top right, rgba(255, 210, 168, 0.35), transparent 30%),
+    linear-gradient(180deg, #f7fbff 0%, #eef4f9 100%);
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: #12314a;
+  color: #f8fbff;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.brand {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.nav-links {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.nav-link {
+  padding: 0.8rem 1rem;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.nav-link.router-link-active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.content-area {
+  display: flex;
+  flex-direction: column;
+}
+
+.header,
+.footer {
+  padding: 1rem 1.5rem;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(8px);
+}
+
+.header {
+  border-bottom: 1px solid #d8e3ec;
+}
+
+.footer {
+  border-top: 1px solid #d8e3ec;
+  color: #4f667c;
+}
+
+.main-content {
+  flex: 1;
+  padding: 1.5rem;
+}
+
+.panel,
+.card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #dde8f0;
+  border-radius: 18px;
+  box-shadow: 0 14px 32px rgba(18, 49, 74, 0.08);
+}
+
+.panel {
+  padding: 1.5rem;
+}
+
+.card {
+  padding: 1.25rem;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.btn {
+  border: none;
+  border-radius: 999px;
+  padding: 0.8rem 1.15rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.btn-primary {
+  background: #ff7a59;
+  color: #fff;
+}
+
+.btn-secondary {
+  background: #e8eef4;
+  color: #17324d;
+}
+
+.btn-option {
+  background: #f7f9fb;
+  color: #17324d;
+  border: 1px solid #ccd8e2;
+}
+
+.btn-option.active {
+  background: #12314a;
+  color: #fff;
+  border-color: #12314a;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: #4f667c;
+}
+
+.status-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: #c9d5df;
+}
+
+.status-running .status-dot {
+  background: #4d9cff;
+}
+
+.status-completed .status-dot {
+  background: #2d9d78;
+}
+
+.status-failed .status-dot {
+  background: #df5c55;
+}
+
+.status-retrying .status-dot {
+  background: #ff9d42;
+}
+
+.muted {
+  color: #5e7388;
+}
+
+.error-text {
+  color: #b34034;
+}
+
+.success-text {
+  color: #216b54;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #e6edf3;
+  overflow: hidden;
+}
+
+.progress-bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a59, #ffb36b);
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    padding-bottom: 0.5rem;
+  }
+
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
