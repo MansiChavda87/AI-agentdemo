@@ -1,3 +1,5 @@
+"""LLM Service — supports text, vision (images), and tool calling."""
+
 import json
 import logging
 import os
@@ -8,12 +10,18 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+VISION_MODELS = {"openai/gpt-4o", "openai/gpt-4o-mini", "openai/gpt-4o-2024-08-06", "openai/gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-mini", "gpt-4o-2024-08-06", "gpt-4o-mini-2024-07-18", "claude-3-5-sonnet-20241022", "claude-3-5-sonnet-latest", "anthropic/claude-3.5-sonnet", "gemini-2.0-flash-001", "google/gemini-2.0-flash-001"}
+
 
 class LLMService:
-    """LLM abstraction: tries OpenRouter first, falls back to Ollama."""
+    """LLM abstraction: tries OpenRouter first, falls back to Ollama. Supports vision."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
+
+    def is_vision_capable(self, model: str | None = None) -> bool:
+        model = model or self.settings.agent_model
+        return model in VISION_MODELS or any(v in model for v in ["gpt-4o", "vision", "gemini", "claude-3.5", "claude-3-5"])
 
     def _openai_client(self) -> OpenAI | None:
         key = self.settings.effective_api_key or os.environ.get("OPENROUTER_API_KEY") or os.environ.get("OPENAI_API_KEY")
@@ -26,15 +34,47 @@ class LLMService:
     def _ollama_client(self) -> OpenAI:
         return OpenAI(api_key="ollama", base_url=f"{self.settings.ollama_base_url}/v1")
 
-    def chat(self, messages: list[dict], model: str | None = None, tools: list | None = None) -> dict:
-        """Chat with LLM. Tries OpenRouter/OpenAI first, then Ollama."""
+    def _build_messages(self, messages: list[dict], image_data_url: str | None = None) -> list[dict]:
+        """Build messages list, optionally injecting an image into the last user message."""
+        if not image_data_url:
+            return messages
+
+        result = []
+        image_injected = False
+        for msg in messages:
+            if not image_injected and msg["role"] == "user" and isinstance(msg["content"], str):
+                result.append({
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": msg["content"]},
+                        {"type": "image_url", "image_url": {"url": image_data_url, "detail": "high"}},
+                    ],
+                })
+                image_injected = True
+            else:
+                result.append(msg)
+
+        if not image_injected:
+            result.append({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "What's in this image?"},
+                    {"type": "image_url", "image_url": {"url": image_data_url, "detail": "high"}},
+                ],
+            })
+
+        return result
+
+    def chat(self, messages: list[dict], model: str | None = None, tools: list | None = None, image_data_url: str | None = None) -> dict:
+        """Chat with LLM. Supports vision via image_data_url."""
         model = model or self.settings.agent_model
+        final_messages = self._build_messages(messages, image_data_url)
 
         # Try cloud provider
         client = self._openai_client()
         if client:
             try:
-                kwargs = {"model": model, "messages": messages, "temperature": 0.3}
+                kwargs = {"model": model, "messages": final_messages, "temperature": 0.3, "max_tokens": 4096}
                 if tools:
                     kwargs["tools"] = tools
                     kwargs["tool_choice"] = "auto"
@@ -43,10 +83,10 @@ class LLMService:
             except Exception as e:
                 logger.warning("Cloud LLM failed (%s), trying Ollama: %s", model, e)
 
-        # Fallback to Ollama
+        # Fallback to Ollama (vision may not work here)
         try:
             ollama = self._ollama_client()
-            kwargs = {"model": self.settings.ollama_model, "messages": messages, "temperature": 0.3}
+            kwargs = {"model": self.settings.ollama_model, "messages": final_messages, "temperature": 0.3}
             if tools:
                 kwargs["tools"] = tools
                 kwargs["tool_choice"] = "auto"
@@ -54,10 +94,9 @@ class LLMService:
             return self._parse_response(response)
         except Exception as e:
             logger.error("Ollama also failed: %s", e)
-            return {"role": "assistant", "content": f"I encountered an error: no LLM provider available. Please check your API key or Ollama connection.\n\nDetails: {e}", "tool_calls": None}
+            return {"role": "assistant", "content": f"Error: No LLM provider available. Check API key or Ollama.\n\nDetails: {e}", "tool_calls": None}
 
     def generate(self, prompt: str, model: str | None = None) -> str:
-        """One-shot generation (for plans, summaries, etc.)."""
         result = self.chat([{"role": "user", "content": prompt}], model=model)
         return result.get("content", "")
 
@@ -70,10 +109,7 @@ class LLMService:
                 {
                     "id": tc.id,
                     "type": getattr(tc, "type", "function") or "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
+                    "function": {"name": tc.function.name, "arguments": tc.function.arguments},
                 }
                 for tc in message.tool_calls
             ]
