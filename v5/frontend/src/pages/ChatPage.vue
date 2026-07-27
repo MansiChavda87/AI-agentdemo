@@ -29,7 +29,18 @@
         <div v-for="(msg, i) in store.messages" :key="msg.timestamp || i" :class="['msg-row', msg.role === 'user' ? 'msg-row--user' : 'msg-row--assistant']">
           <div class="msg-avatar" :class="msg.role === 'user' ? 'msg-avatar--user' : 'msg-avatar--ai'">{{ msg.role === 'user' ? 'U' : 'AI' }}</div>
           <div class="msg-content">
-            <div class="msg-bubble">{{ msg.content }}</div>
+            <div class="msg-bubble">
+              <img
+                v-if="msg.attachment?.type === 'image' && msg.attachment.data_url"
+                :src="msg.attachment.data_url"
+                :alt="msg.attachment.name"
+                class="msg-image"
+              />
+              <div v-if="msg.attachment?.type === 'file'" class="msg-file">
+                Attached file: {{ msg.attachment.name }}
+              </div>
+              <div>{{ msg.content }}</div>
+            </div>
             <div class="msg-time">{{ formatTime(msg.timestamp) }}</div>
           </div>
         </div>
@@ -159,6 +170,8 @@ watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.
 
 .msg-content { min-width: 0; }
 .msg-bubble { padding: 0.6rem 0.8rem; border-radius: 14px; font-size: 0.86rem; line-height: 1.6; white-space: pre-wrap; word-wrap: break-word; }
+.msg-image { display: block; max-width: min(320px, 100%); max-height: 260px; border-radius: 10px; margin: 0 0 0.55rem; border: 1px solid rgba(255,255,255,0.08); object-fit: contain; background: rgba(6, 10, 18, 0.7); }
+.msg-file { margin: 0 0 0.45rem; font-size: 0.72rem; color: #8ba5c2; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255,255,255,0.04); }
 .msg-row--assistant .msg-bubble { background: rgba(18, 30, 48, 0.9); border: 1px solid rgba(42, 65, 90, 0.12); border-top-left-radius: 3px; }
 .msg-row--user .msg-bubble { background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.12); border-top-right-radius: 3px; }
 .msg-time { margin-top: 0.1rem; font-size: 0.62rem; color: #6f8aa8; }

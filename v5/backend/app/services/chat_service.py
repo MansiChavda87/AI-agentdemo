@@ -62,7 +62,7 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
 
     mode = mode_settings.get(conv_id, "user")
     image_data_url = None
-    file_content = None
+    attachment: dict[str, Any] | None = None
 
     auto_title = ""
     if file_path:
@@ -71,17 +71,36 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
 
         if parsed.get("type") == "image":
             image_data_url = parsed["data_url"]
+            attachment = {
+                "type": "image",
+                "name": parsed["filename"],
+                "mime": parsed.get("mime", ""),
+                "data_url": parsed["data_url"],
+            }
             file_context = f"[Uploaded image: {parsed['filename']}]"
         elif parsed.get("type") == "text" and "error" not in parsed:
-            file_content = parsed["content"]
+            attachment = {
+                "type": "file",
+                "name": parsed["filename"],
+            }
             file_context = f"[Uploaded file: {parsed['filename']}]\n\nContent:\n{parsed['content'][:50000]}"
         else:
+            attachment = {
+                "type": "file",
+                "name": parsed.get("filename", "unknown"),
+            }
             file_context = f"[File: {parsed.get('filename', 'unknown')}] Error: {parsed.get('error', 'unknown')}"
 
         user_message = f"{user_message}\n\n{file_context}" if user_message.strip() else file_context
 
     # Store user message
-    user_msg = {"role": "user", "content": user_message, "timestamp": datetime.now(timezone.utc).isoformat(), "has_file": bool(file_path)}
+    user_msg = {
+        "role": "user",
+        "content": user_message,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "has_file": bool(file_path),
+        "attachment": attachment,
+    }
     conv["messages"].append(user_msg)
     conv["updated_at"] = datetime.now(timezone.utc).isoformat()
 
@@ -104,7 +123,13 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
         response = f"I encountered an error: {e}"
 
     # Store assistant response
-    assistant_msg = {"role": "assistant", "content": response, "timestamp": datetime.now(timezone.utc).isoformat(), "has_file": False}
+    assistant_msg = {
+        "role": "assistant",
+        "content": response,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "has_file": False,
+        "attachment": None,
+    }
     conv["messages"].append(assistant_msg)
     conv["updated_at"] = datetime.now(timezone.utc).isoformat()
 

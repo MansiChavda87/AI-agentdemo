@@ -2,6 +2,13 @@ export interface Message {
   role: 'user' | 'assistant'
   content: string
   timestamp: string
+  has_file?: boolean
+  attachment?: {
+    type: 'image' | 'file'
+    name: string
+    mime?: string
+    data_url?: string
+  } | null
 }
 
 export interface Conversation {

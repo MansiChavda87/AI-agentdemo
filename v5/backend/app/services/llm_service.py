@@ -35,30 +35,32 @@ class LLMService:
         return OpenAI(api_key="ollama", base_url=f"{self.settings.ollama_base_url}/v1")
 
     def _build_messages(self, messages: list[dict], image_data_url: str | None = None) -> list[dict]:
-        """Build messages list, optionally injecting an image into the last user message."""
+        """Build messages list, optionally injecting an image into the most recent user message."""
         if not image_data_url:
             return messages
 
-        result = []
-        image_injected = False
-        for msg in messages:
-            if not image_injected and msg["role"] == "user" and isinstance(msg["content"], str):
-                result.append({
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": msg["content"]},
-                        {"type": "image_url", "image_url": {"url": image_data_url, "detail": "high"}},
-                    ],
-                })
-                image_injected = True
-            else:
-                result.append(msg)
+        result = list(messages)
+        target_index = None
+        for i in range(len(result) - 1, -1, -1):
+            msg = result[i]
+            if msg["role"] == "user" and isinstance(msg["content"], str):
+                target_index = i
+                break
 
-        if not image_injected:
+        if target_index is not None:
+            msg = result[target_index]
+            result[target_index] = {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": msg["content"]},
+                    {"type": "image_url", "image_url": {"url": image_data_url, "detail": "high"}},
+                ],
+            }
+        else:
             result.append({
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "What's in this image?"},
+                    {"type": "text", "text": "Analyze this uploaded image."},
                     {"type": "image_url", "image_url": {"url": image_data_url, "detail": "high"}},
                 ],
             })
@@ -69,6 +71,7 @@ class LLMService:
         """Chat with LLM. Supports vision via image_data_url."""
         model = model or self.settings.agent_model
         final_messages = self._build_messages(messages, image_data_url)
+        cloud_error: str | None = None
 
         # Try cloud provider
         client = self._openai_client()
@@ -81,7 +84,11 @@ class LLMService:
                 response = client.chat.completions.create(**kwargs)
                 return self._parse_response(response)
             except Exception as e:
+                cloud_error = str(e)
                 logger.warning("Cloud LLM failed (%s), trying Ollama: %s", model, e)
+        else:
+            cloud_error = "No OPENROUTER_API_KEY or OPENAI_API_KEY configured"
+            logger.warning("Cloud LLM unavailable: %s", cloud_error)
 
         # Fallback to Ollama (vision may not work here)
         try:
@@ -94,7 +101,15 @@ class LLMService:
             return self._parse_response(response)
         except Exception as e:
             logger.error("Ollama also failed: %s", e)
-            return {"role": "assistant", "content": f"Error: No LLM provider available. Check API key or Ollama.\n\nDetails: {e}", "tool_calls": None}
+            return {
+                "role": "assistant",
+                "content": (
+                    "Error: No LLM provider available.\n\n"
+                    f"Cloud provider ({model}): {cloud_error}\n\n"
+                    f"Ollama ({self.settings.ollama_model}): {e}"
+                ),
+                "tool_calls": None,
+            }
 
     def generate(self, prompt: str, model: str | None = None) -> str:
         result = self.chat([{"role": "user", "content": prompt}], model=model)
