@@ -4,29 +4,11 @@ import json
 import logging
 
 from app.agents.mcp_client import MCPClient
+from app.agents.profiles import get_profile
 from app.knowledge import base as kb
 from app.services.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
-
-SYSTEM_PROMPT = """You are a capable AI agent with tools, knowledge base, and file reading ability.
-
-RULES:
-1. Use tools for current info — web search for news, arxiv for research.
-2. For research, ALWAYS search ArXiv first.
-3. Cite sources with URLs.
-4. If a tool fails, try a different approach.
-5. Store important facts in the knowledge base.
-6. When a user uploads an image, describe what you see.
-7. When a user uploads a file (PDF, DOCX, TXT, MD), read and analyze it.
-8. Be thorough but clear. Use bullet points for lists.
-9. If an image is attached, analyze the image itself before answering.
-10. Do not claim you cannot view images when an uploaded image is provided.
-
-TOOLS:
-- arxiv_search / list_papers: Scientific research
-- web_search / web_fetch: Web info
-- knowledge_retrieve / knowledge_store: Memory"""
 
 
 class Agent:
@@ -36,14 +18,49 @@ class Agent:
         self.llm = LLMService()
         self.mcp = MCPClient()
 
-    def run(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 8, image_data_url: str | None = None) -> str:
-        return self.run_with_trace(messages, model=model, max_tool_rounds=max_tool_rounds, image_data_url=image_data_url)["content"]
+    def _merge_provider_status(self, current: dict | None, candidate: dict | None) -> dict | None:
+        if not candidate:
+            return current
+        if not current:
+            return candidate
+        if candidate.get("used_fallback") and not current.get("used_fallback"):
+            return candidate
+        if candidate.get("active_provider") == "unavailable":
+            return candidate
+        return candidate if candidate.get("diagnostic") else current
 
-    def run_with_trace(self, messages: list[dict], model: str | None = None, max_tool_rounds: int = 8, image_data_url: str | None = None) -> dict:
-        full_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    def run(
+        self,
+        messages: list[dict],
+        model: str | None = None,
+        max_tool_rounds: int | None = None,
+        image_data_url: str | None = None,
+        profile: str = "user",
+    ) -> str:
+        return self.run_with_trace(
+            messages,
+            model=model,
+            max_tool_rounds=max_tool_rounds,
+            image_data_url=image_data_url,
+            profile=profile,
+        )["content"]
+
+    def run_with_trace(
+        self,
+        messages: list[dict],
+        model: str | None = None,
+        max_tool_rounds: int | None = None,
+        image_data_url: str | None = None,
+        profile: str = "user",
+    ) -> dict:
+        active_profile = get_profile(profile)
+        full_messages = [{"role": "system", "content": active_profile.system_prompt}]
         full_messages.extend(messages)
+        max_rounds = max_tool_rounds or active_profile.max_tool_rounds
         tool_rounds = 0
         trace: list[dict] = []
+        total_usage = self.llm.empty_usage()
+        provider_status: dict | None = None
 
         # Inject knowledge context
         user_query = ""
@@ -55,13 +72,21 @@ class Agent:
         if knowledge_context:
             full_messages.insert(1, {"role": "system", "content": f"Relevant knowledge:\n{knowledge_context}"})
 
-        while tool_rounds < max_tool_rounds:
+        while tool_rounds < max_rounds:
             result = self.llm.chat(full_messages, model=model, tools=self.mcp.tool_definitions, image_data_url=image_data_url if tool_rounds == 0 else None)
+            total_usage = self.llm.merge_usage(total_usage, result.get("usage"))
+            provider_status = self._merge_provider_status(provider_status, result.get("provider_status"))
             content = result.get("content", "")
             tool_calls = result.get("tool_calls")
 
             if not tool_calls:
-                return {"content": content, "tool_trace": trace}
+                return {
+                    "content": content,
+                    "tool_trace": trace,
+                    "usage": total_usage,
+                    "provider_status": provider_status,
+                    "diagnostic": result.get("diagnostic"),
+                }
 
             full_messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
 
@@ -99,9 +124,14 @@ class Agent:
 
         full_messages.append({"role": "user", "content": "Maximum tool calls used. Provide your best answer now."})
         final = self.llm.chat(full_messages, model=model)
+        total_usage = self.llm.merge_usage(total_usage, final.get("usage"))
+        provider_status = self._merge_provider_status(provider_status, final.get("provider_status"))
         return {
             "content": final.get("content", "Maximum tool calls reached."),
             "tool_trace": trace,
+            "usage": total_usage,
+            "provider_status": provider_status,
+            "diagnostic": final.get("diagnostic"),
         }
 
     def _get_knowledge_context(self, query: str) -> str:

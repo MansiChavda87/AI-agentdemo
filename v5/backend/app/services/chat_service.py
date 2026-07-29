@@ -7,15 +7,40 @@ from typing import Any
 
 from app.agents.agent import Agent
 from app.agents.loop import run_dark_factory_loop
+from app.agents.profiles import DEFAULT_PROFILE, PROFILES, get_profile
 from app.knowledge import base as kb
 from app.services.file_service import parse_file, save_upload
+from app.services.runtime_settings import get_active_model, get_model_settings, set_active_model as set_runtime_active_model
 
 conversations: dict[str, dict[str, Any]] = {}
 agent = Agent()
 mode_settings: dict[str, str] = {}
 
 
-def create_conversation(title: str = "New Chat", mode: str = "user") -> dict:
+def _empty_usage() -> dict[str, int]:
+    return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+
+def _friendly_runtime_error(exc: Exception) -> dict[str, Any]:
+    return {
+        "category": "runtime",
+        "title": "Application error",
+        "summary": "The request failed inside the v5 app before a model response was completed.",
+        "status_code": None,
+        "error_type": None,
+        "provider_code": None,
+        "model": get_active_model(),
+        "provider": "application",
+        "message": str(exc),
+        "suggestions": [
+            "Retry the request once in case the failure was transient.",
+            "Check the backend logs if this keeps happening.",
+        ],
+    }
+
+
+def create_conversation(title: str = "New Chat", mode: str = DEFAULT_PROFILE) -> dict:
+    mode = get_profile(mode).key
     conv_id = str(uuid.uuid4())[:8]
     conv = {
         "id": conv_id,
@@ -47,8 +72,8 @@ def get_conversation(conv_id: str) -> dict | None:
 
 
 def set_mode(conv_id: str, mode: str) -> dict:
-    if mode not in ("user", "developer"):
-        return {"error": "Mode must be 'user' or 'developer'"}
+    if mode not in PROFILES:
+        return {"error": f"Mode must be one of: {', '.join(PROFILES)}"}
     mode_settings[conv_id] = mode
     if conv_id in conversations:
         conversations[conv_id]["mode"] = mode
@@ -60,7 +85,8 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
     if not conv:
         return {"error": "Conversation not found"}
 
-    mode = mode_settings.get(conv_id, "user")
+    mode = mode_settings.get(conv_id, DEFAULT_PROFILE)
+    profile = get_profile(mode)
     image_data_url = None
     attachment: dict[str, Any] | None = None
 
@@ -112,15 +138,27 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
 
     # Run agent
     tool_trace: list[dict] = []
+    usage = _empty_usage()
+    active_model = get_active_model()
+    provider_status: dict[str, Any] | None = None
+    diagnostic: dict[str, Any] | None = None
     try:
-        if mode == "developer":
-            agent_result = agent.run_with_trace(agent_messages, image_data_url=image_data_url)
+        if profile.show_trace:
+            agent_result = agent.run_with_trace(agent_messages, image_data_url=image_data_url, profile=profile.key, model=active_model)
             response = agent_result.get("content", "")
             tool_trace = agent_result.get("tool_trace", [])
+            usage = agent_result.get("usage", _empty_usage())
+            provider_status = agent_result.get("provider_status")
+            diagnostic = agent_result.get("diagnostic")
         else:
-            response = agent.run(agent_messages, image_data_url=image_data_url)
+            agent_result = agent.run_with_trace(agent_messages, image_data_url=image_data_url, profile=profile.key, model=active_model)
+            response = agent_result.get("content", "")
+            usage = agent_result.get("usage", _empty_usage())
+            provider_status = agent_result.get("provider_status")
+            diagnostic = agent_result.get("diagnostic")
     except Exception as e:
         response = f"I encountered an error: {e}"
+        diagnostic = _friendly_runtime_error(e)
 
     # Store assistant response
     assistant_msg = {
@@ -129,6 +167,9 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "has_file": False,
         "attachment": None,
+        "usage": usage,
+        "provider_status": provider_status,
+        "diagnostic": diagnostic,
     }
     conv["messages"].append(assistant_msg)
     conv["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -144,10 +185,14 @@ def send_message(conv_id: str, user_message: str, file_path: str | None = None) 
         "assistant_message": assistant_msg,
         "conversation_id": conv_id,
         "mode": mode,
+        "usage": usage,
+        "model": active_model,
+        "provider_status": provider_status,
     }
-    if mode == "developer":
+    if profile.show_trace:
         result["tool_trace"] = tool_trace
         result["tools_available"] = agent.get_tool_list()
+        result["profile"] = {"key": profile.key, "label": profile.label}
 
     return result
 
@@ -167,7 +212,7 @@ def _auto_summarize(conv: dict) -> None:
 
 def run_task(task_goal: str, criteria: list[str] | None = None, max_attempts: int = 4) -> dict:
     criteria = criteria or ["Answer is complete", "Answer provides evidence"]
-    return run_dark_factory_loop(task_goal, criteria, max_attempts=max_attempts)
+    return run_dark_factory_loop(task_goal, criteria, model=get_active_model(), max_attempts=max_attempts)
 
 
 def get_knowledge(query: str = "", limit: int = 10) -> list[dict]:
@@ -177,4 +222,15 @@ def get_knowledge(query: str = "", limit: int = 10) -> list[dict]:
 
 
 def get_agent_info() -> dict:
-    return {"tools": agent.get_tool_list(), "mode": "mixed" if mode_settings else "user", "version": "5.1.0"}
+    profiles = [{"key": p.key, "label": p.label, "show_trace": p.show_trace} for p in PROFILES.values()]
+    return {
+        "tools": agent.get_tool_list(),
+        "mode": "mixed" if mode_settings else DEFAULT_PROFILE,
+        "version": "5.1.0",
+        "profiles": profiles,
+        "model_settings": get_model_settings(),
+    }
+
+
+def update_active_model(model: str) -> dict[str, Any]:
+    return set_runtime_active_model(model)

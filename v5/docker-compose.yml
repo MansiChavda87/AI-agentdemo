@@ -8,7 +8,7 @@ services:
     env_file:
       - ../.env
     environment:
-      APP_NAME: "NightMule Agent Board v5"
+      APP_NAME: "AI-Agent Demo v5"
       DEBUG: "false"
       DATABASE_URL: "sqlite:////data/nightmule.db"
       AGENT_MODEL: "${AGENT_MODEL:-openai/gpt-4o-mini}"

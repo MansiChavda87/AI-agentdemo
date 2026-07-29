@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "NightMule Agent Board v5"
+    app_name: str = "AI-Agent Demo v5"
     debug: bool = False
     database_url: str = "sqlite:///./nightmule.db"
     ollama_base_url: str = "http://localhost:11434"
@@ -15,13 +15,13 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None
     openrouter_api_key: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    agent_model: str = "openai/gpt-4o-mini"
+    agent_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
     frontend_url: str = "http://localhost:5173"
     workspace_root: str = "./workspaces"
     testing: bool = False
     web_search_timeout_seconds: int = 8
     web_fetch_timeout_seconds: int = 5
-    web_user_agent: str = "NightMuleAgent/5.0"
+    web_user_agent: str = "AIAgentDemo/5.0"
     max_agent_attempts: int = 4
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

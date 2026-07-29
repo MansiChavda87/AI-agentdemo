@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '../api/client'
-import type { Conversation, ConversationSummary } from '../types'
+import type { AgentMode, Conversation, ConversationSummary } from '../types'
 
 export const useChatStore = defineStore('chat', {
   state: () => ({
@@ -9,7 +9,7 @@ export const useChatStore = defineStore('chat', {
     loading: false,
     sending: false,
     error: '',
-    mode: 'user' as 'user' | 'developer',
+    mode: 'user' as AgentMode,
     agentInfo: null as any,
     trace: null as any[] | null,
     showTrace: false,
@@ -89,7 +89,7 @@ export const useChatStore = defineStore('chat', {
       this.loadConversations()
     },
 
-    async setMode(mode: 'user' | 'developer') {
+    async setMode(mode: AgentMode) {
       this.mode = mode
       if (this.currentConv) {
         try {

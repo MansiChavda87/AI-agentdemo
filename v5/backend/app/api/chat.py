@@ -11,7 +11,9 @@ from app.services.chat_service import (
     send_file_message,
     send_message,
     set_mode,
+    update_active_model,
 )
+from app.services.runtime_settings import get_model_settings
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -27,6 +29,10 @@ class NewConversationRequest(BaseModel):
 
 class ModeRequest(BaseModel):
     mode: str
+
+
+class ModelSettingsRequest(BaseModel):
+    model: str
 
 
 class TaskRequest(BaseModel):
@@ -90,3 +96,13 @@ def knowledge(query: str = Query(default=""), limit: int = Query(default=10)):
 @router.get("/agent")
 def agent_info():
     return get_agent_info()
+
+
+@router.get("/settings/models")
+def model_settings():
+    return get_model_settings()
+
+
+@router.post("/settings/models")
+def update_model_settings(payload: ModelSettingsRequest):
+    return update_active_model(payload.model)

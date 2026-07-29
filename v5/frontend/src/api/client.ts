@@ -40,4 +40,9 @@ export const api = {
 
   // Agent Info
   getAgentInfo: () => request<any>('/chat/agent'),
+
+  // Settings
+  getModelSettings: () => request<any>('/chat/settings/models'),
+  setActiveModel: (model: string) =>
+    request<any>('/chat/settings/models', { method: 'POST', body: JSON.stringify({ model }) }),
 }

@@ -1,33 +1,34 @@
 <template>
   <div class="chat-page">
-    <!-- Header -->
     <div class="chat-header">
       <div class="chat-header__left">
         <h1 v-if="store.currentConv" class="chat-title">{{ store.currentConv.title }}</h1>
         <h1 v-else class="chat-title">Chat</h1>
-        <span class="chat-badge" :class="store.mode === 'developer' ? 'badge-dev' : 'badge-user'">
-          {{ store.mode === 'developer' ? 'Dev' : 'User' }}
-        </span>
-        <span class="tools-badge" v-if="store.agentInfo"> {{ store.agentInfo.tools?.length || 0 }} tools</span>
+        <span class="chat-badge" :class="badgeClass">{{ modeLabel }}</span>
+        <span class="tools-badge" v-if="store.agentInfo">{{ store.agentInfo.tools?.length || 0 }} tools</span>
       </div>
       <div class="chat-header__right">
         <button class="btn-header" @click="newChat">+ New</button>
       </div>
     </div>
 
-    <!-- Messages -->
-    <div class="chat-messages" ref="messagesRef">
-      <!-- Welcome -->
+    <div class="chat-messages">
       <div v-if="!store.currentConv" class="welcome">
-        <div class="welcome-icon">🌙</div>
-        <h2>NightMule v5</h2>
-        <p>Live AI Agent · MCP Tools · ArXiv · Vision · Files · Knowledge Base</p>
+        <div class="welcome-icon">AI</div>
+        <h2>AI-Agent Demo v5</h2>
+        <p>{{ welcomeText }}</p>
         <button class="btn-action" @click="newChat">Start Conversation</button>
       </div>
 
       <template v-else>
-        <div v-for="(msg, i) in store.messages" :key="msg.timestamp || i" :class="['msg-row', msg.role === 'user' ? 'msg-row--user' : 'msg-row--assistant']">
-          <div class="msg-avatar" :class="msg.role === 'user' ? 'msg-avatar--user' : 'msg-avatar--ai'">{{ msg.role === 'user' ? 'U' : 'AI' }}</div>
+        <div
+          v-for="(msg, i) in store.messages"
+          :key="msg.timestamp || i"
+          :class="['msg-row', msg.role === 'user' ? 'msg-row--user' : 'msg-row--assistant']"
+        >
+          <div :class="['msg-avatar', msg.role === 'user' ? 'msg-avatar--user' : 'msg-avatar--ai']">
+            {{ msg.role === 'user' ? 'U' : modeAvatar }}
+          </div>
           <div class="msg-content">
             <div class="msg-bubble">
               <img
@@ -41,26 +42,50 @@
               </div>
               <div>{{ msg.content }}</div>
             </div>
-            <div class="msg-time">{{ formatTime(msg.timestamp) }}</div>
+            <div class="msg-meta">
+              <div class="msg-time">{{ formatTime(msg.timestamp) }}</div>
+              <div v-if="msg.role === 'assistant' && msg.usage?.total_tokens" class="msg-usage">
+                <span class="usage-total">{{ formatTokens(msg.usage.total_tokens) }} tok</span>
+                <span class="usage-detail">in {{ formatTokens(msg.usage.prompt_tokens) }} / out {{ formatTokens(msg.usage.completion_tokens) }}</span>
+              </div>
+            </div>
+            <div v-if="msg.role === 'assistant' && (msg.provider_status?.used_fallback || msg.diagnostic)" class="provider-card">
+              <div class="provider-card__head">
+                <span class="provider-pill" :class="providerPillClass(msg)">
+                  {{ providerStatusLabel(msg) }}
+                </span>
+                <span v-if="msg.diagnostic?.status_code || msg.diagnostic?.error_type" class="provider-code">
+                  {{ diagnosticCode(msg) }}
+                </span>
+              </div>
+              <div v-if="msg.diagnostic" class="provider-title">{{ msg.diagnostic.title }}</div>
+              <div class="provider-summary">
+                {{ providerSummary(msg) }}
+              </div>
+              <ul v-if="msg.diagnostic?.suggestions?.length" class="provider-list">
+                <li v-for="item in msg.diagnostic.suggestions.slice(0, 3)" :key="item">{{ item }}</li>
+              </ul>
+            </div>
           </div>
         </div>
 
-        <!-- Dev Mode: tool trace for latest response -->
-        <div v-if="store.mode === 'developer' && store.trace" class="dev-section">
+        <div v-if="showTrace" class="dev-section">
           <span class="dev-toggle" @click="store.showTrace = !store.showTrace">
-            🔧 {{ store.showTrace ? 'Hide' : 'Show' }} tool calls ({{ store.trace.length }})
+            {{ store.showTrace ? 'Hide' : 'Show' }} tool calls ({{ store.trace?.length || 0 }})
           </span>
           <div v-if="store.showTrace" class="dev-trace-list">
             <div v-for="(t, i) in store.trace" :key="i" class="dev-trace-item">
-              <div class="dev-trace-head">#{{ t.round }} — {{ t.tool }}</div>
+              <div class="dev-trace-head">#{{ t.round }} - {{ t.tool }}</div>
               <div class="dev-trace-args">{{ JSON.stringify(t.arguments) }}</div>
-              <div class="dev-trace-result">{{ typeof t.result === 'string' ? t.result.slice(0, 200) : JSON.stringify(t.result).slice(0, 200) }}</div>
+              <div class="dev-trace-result">
+                {{ typeof t.result === 'string' ? t.result.slice(0, 200) : JSON.stringify(t.result).slice(0, 200) }}
+              </div>
             </div>
           </div>
         </div>
 
         <div v-if="store.sending" class="msg-row msg-row--assistant">
-          <div class="msg-avatar msg-avatar--ai">AI</div>
+          <div class="msg-avatar msg-avatar--ai">{{ modeAvatar }}</div>
           <div class="msg-content">
             <div class="typing"><span></span><span></span><span></span></div>
           </div>
@@ -69,39 +94,80 @@
       <div ref="scrollAnchor" />
     </div>
 
-    <!-- Input -->
     <div class="chat-input" v-if="store.currentConv">
       <div class="input-wrap">
         <label class="file-btn" title="Attach image or file">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
           <input type="file" accept="image/*,.pdf,.docx,.md,.txt" style="display:none" @change="onFileSelect" />
         </label>
-        <textarea v-model="draft" rows="1" :placeholder="store.mode === 'developer' ? 'Ask with tools, vision, files...' : 'Type a message...'" @keydown.enter.exact="sendMsg" @input="autoResize" />
-        <button class="send-btn" :disabled="!draft.trim() || store.sending" @click="sendMsg">
+        <textarea v-model="draft" rows="1" :placeholder="inputPlaceholder" @keydown.enter.exact="sendMsg" @input="autoResize" />
+        <button class="send-btn" :disabled="(!draft.trim() && !selectedFile) || store.sending" @click="sendMsg">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </div>
       <div class="input-hint" v-if="selectedFile">
-        📎 {{ selectedFile.name }} ({{ (selectedFile.size / 1024).toFixed(0) }} KB)
-        <span class="input-hint-clear" @click="selectedFile = null">✕</span>
+        {{ selectedFile.name }} ({{ (selectedFile.size / 1024).toFixed(0) }} KB)
+        <span class="input-hint-clear" @click="selectedFile = null">x</span>
       </div>
-      <div class="input-hint" v-else-if="store.mode === 'developer'">
-        Try: "Search ArXiv for LLMs" or "Analyze this PDF" — attach files with 📎
+      <div class="input-hint" v-else>
+        {{ helperText }}
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, nextTick, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useChatStore } from '../stores/chatStore'
+import type { Message } from '../types'
 
 const store = useChatStore()
 const draft = ref('')
 const scrollAnchor = ref<HTMLElement | null>(null)
 const selectedFile = ref<File | null>(null)
 
-function newChat() { store.createConversation(); selectedFile.value = null }
+const modeLabel = computed(() => {
+  if (store.mode === 'developer') return 'Dev'
+  if (store.mode === 'hermes') return 'Hermes'
+  return 'User'
+})
+
+const badgeClass = computed(() => {
+  if (store.mode === 'developer') return 'badge-dev'
+  if (store.mode === 'hermes') return 'badge-hermes'
+  return 'badge-user'
+})
+
+const modeAvatar = computed(() => {
+  if (store.mode === 'developer') return 'D'
+  if (store.mode === 'hermes') return 'H'
+  return 'AI'
+})
+
+const welcomeText = computed(() => {
+  if (store.mode === 'hermes') return 'Hermes agent is ready for higher-signal planning, verification, and tool-driven answers.'
+  if (store.mode === 'developer') return 'Developer mode surfaces tool calls, files, vision, and knowledge lookups.'
+  return 'Live AI Agent · MCP Tools · ArXiv · Vision · Files · Knowledge Base'
+})
+
+const inputPlaceholder = computed(() => {
+  if (store.mode === 'user') return 'Type a message...'
+  if (store.mode === 'hermes') return 'Ask Hermes to investigate, verify, or orchestrate...'
+  return 'Ask with tools, vision, files...'
+})
+
+const helperText = computed(() => {
+  if (store.mode === 'hermes') return 'Try: "Compare two approaches and verify with sources" or attach a file for Hermes to analyze.'
+  if (store.mode === 'developer') return 'Try: "Search ArXiv for LLMs" or "Analyze this PDF" and inspect the tool trace.'
+  return 'You can attach an image, PDF, DOCX, Markdown, or text file.'
+})
+
+const showTrace = computed(() => store.mode !== 'user' && !!store.trace)
+
+function newChat() {
+  store.createConversation()
+  selectedFile.value = null
+}
 
 function sendMsg() {
   const msg = draft.value.trim()
@@ -123,7 +189,10 @@ function onFileSelect(e: Event) {
 
 function autoResize() {
   const el = document.activeElement as HTMLTextAreaElement
-  if (el?.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px' }
+  if (el?.tagName === 'TEXTAREA') {
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }
 }
 
 function formatTime(ts: string) {
@@ -136,7 +205,45 @@ function formatTime(ts: string) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.value?.scrollIntoView({ behavior: 'smooth' }) })
+function formatTokens(value: number) {
+  return new Intl.NumberFormat().format(value)
+}
+
+function providerStatusLabel(msg: Message) {
+  if (msg.provider_status?.active_provider === 'ollama') return 'Ollama fallback'
+  if (msg.provider_status?.active_provider === 'unavailable') return 'Provider unavailable'
+  if (msg.provider_status?.active_provider === 'cloud') return 'Cloud provider'
+  return 'Provider info'
+}
+
+function providerPillClass(msg: Message) {
+  if (msg.provider_status?.active_provider === 'ollama') return 'provider-pill--warn'
+  if (msg.provider_status?.active_provider === 'unavailable') return 'provider-pill--error'
+  return 'provider-pill--ok'
+}
+
+function diagnosticCode(msg: Message) {
+  const parts = []
+  if (msg.diagnostic?.status_code) parts.push(String(msg.diagnostic.status_code))
+  if (msg.diagnostic?.error_type) parts.push(msg.diagnostic.error_type)
+  return parts.join(' · ')
+}
+
+function providerSummary(msg: Message) {
+  if (msg.diagnostic?.summary) return msg.diagnostic.summary
+  if (msg.provider_status?.used_fallback) {
+    return `The cloud request failed, so v5 continued with ${msg.provider_status.fallback_model || 'the local fallback model'}.`
+  }
+  return 'Provider status available.'
+}
+
+watch(
+  () => store.messages.length,
+  async () => {
+    await nextTick()
+    scrollAnchor.value?.scrollIntoView({ behavior: 'smooth' })
+  },
+)
 </script>
 
 <style scoped>
@@ -145,9 +252,10 @@ watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.
 .chat-header { display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 1.25rem; border-bottom: 1px solid rgba(34, 52, 73, 0.15); flex-shrink: 0; }
 .chat-header__left { display: flex; align-items: center; gap: 0.4rem; }
 .chat-title { margin: 0; font-size: 0.95rem; font-weight: 600; }
-.chat-badge { font-size: 0.6rem; padding: 0.1rem 0.3rem; border-radius: 4px; font-weight: 600; }
+.chat-badge { font-size: 0.65rem; padding: 0.12rem 0.36rem; border-radius: 999px; font-weight: 700; }
 .badge-user { background: rgba(34, 197, 94, 0.1); color: #6ee7a0; }
 .badge-dev { background: rgba(255, 138, 76, 0.1); color: #ffb88a; }
+.badge-hermes { background: rgba(14, 165, 233, 0.12); color: #8dd8ff; }
 .tools-badge { font-size: 0.58rem; padding: 0.1rem 0.25rem; border-radius: 3px; background: rgba(37, 99, 235, 0.08); color: #7fbbff; }
 .btn-header { padding: 0.35rem 0.65rem; border-radius: 6px; border: 1px solid rgba(34, 52, 73, 0.2); background: transparent; color: #aec2d8; cursor: pointer; font-size: 0.78rem; }
 .btn-header:hover { background: rgba(19, 34, 53, 0.3); }
@@ -155,7 +263,17 @@ watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.
 .chat-messages { flex: 1; overflow-y: auto; padding: 0.85rem 1.25rem; display: flex; flex-direction: column; gap: 0.65rem; }
 
 .welcome { text-align: center; padding: 4rem 1rem; }
-.welcome-icon { font-size: 2.8rem; margin-bottom: 0.4rem; }
+.welcome-icon {
+  width: 3.2rem;
+  height: 3.2rem;
+  margin: 0 auto 0.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, #ff8a4c, #ff6b4a);
+  color: #fff;
+  font-weight: 700;
+}
 .welcome h2 { margin: 0 0 0.2rem; font-size: 1.3rem; }
 .welcome p { margin: 0 0 1.2rem; color: #8ba5c2; font-size: 0.82rem; }
 .btn-action { padding: 0.5rem 1rem; border: none; border-radius: 8px; background: linear-gradient(135deg, #ff8a4c, #ff6b4a); color: #fff; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
@@ -164,7 +282,7 @@ watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.
 .msg-row--user { align-self: flex-end; flex-direction: row-reverse; }
 .msg-row--assistant { align-self: flex-start; }
 
-.msg-avatar { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 0.5rem; font-weight: 700; flex-shrink: 0; }
+.msg-avatar { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 0.56rem; font-weight: 700; flex-shrink: 0; }
 .msg-avatar--ai { background: linear-gradient(135deg, #ff8a4c, #ff6b4a); color: #fff; }
 .msg-avatar--user { background: linear-gradient(135deg, #4a7bcf, #2563eb); color: #fff; }
 
@@ -174,9 +292,24 @@ watch(() => store.messages.length, async () => { await nextTick(); scrollAnchor.
 .msg-file { margin: 0 0 0.45rem; font-size: 0.72rem; color: #8ba5c2; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255,255,255,0.04); }
 .msg-row--assistant .msg-bubble { background: rgba(18, 30, 48, 0.9); border: 1px solid rgba(42, 65, 90, 0.12); border-top-left-radius: 3px; }
 .msg-row--user .msg-bubble { background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.12); border-top-right-radius: 3px; }
-.msg-time { margin-top: 0.1rem; font-size: 0.62rem; color: #6f8aa8; }
+.msg-meta { margin-top: 0.12rem; display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; }
+.msg-time { font-size: 0.62rem; color: #6f8aa8; }
+.msg-usage { display: flex; gap: 0.35rem; align-items: center; font-size: 0.62rem; color: #6f8aa8; }
+.usage-total { padding: 0.1rem 0.35rem; border-radius: 999px; background: rgba(14, 165, 233, 0.08); color: #8dd8ff; font-weight: 700; }
+.usage-detail { color: #7f93aa; }
 
-/* Dev trace */
+.provider-card { margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 12px; background: rgba(9, 16, 27, 0.82); border: 1px solid rgba(53, 79, 108, 0.35); }
+.provider-card__head { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.28rem; }
+.provider-pill { display: inline-flex; align-items: center; padding: 0.15rem 0.45rem; border-radius: 999px; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.01em; }
+.provider-pill--ok { background: rgba(34, 197, 94, 0.08); color: #8ee3aa; }
+.provider-pill--warn { background: rgba(245, 158, 11, 0.12); color: #f9c56b; }
+.provider-pill--error { background: rgba(239, 68, 68, 0.12); color: #f79c9c; }
+.provider-code { font-size: 0.63rem; color: #7f93aa; }
+.provider-title { font-size: 0.76rem; font-weight: 600; color: #e8edf4; }
+.provider-summary { margin-top: 0.15rem; font-size: 0.72rem; line-height: 1.45; color: #9ab1c9; }
+.provider-list { margin: 0.45rem 0 0; padding-left: 1rem; font-size: 0.7rem; color: #c0d0e1; }
+.provider-list li + li { margin-top: 0.2rem; }
+
 .dev-section { align-self: stretch; }
 .dev-toggle { font-size: 0.7rem; color: #6f8aa8; cursor: pointer; padding: 0.2rem 0.4rem; border-radius: 4px; background: rgba(255, 138, 76, 0.03); }
 .dev-toggle:hover { color: #aec2d8; }
